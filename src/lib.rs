@@ -39,18 +39,7 @@
 // § 1  INLINED: plato-dcs  (SuperInstance/plato-dcs @ 92a3387)
 // ═══════════════════════════════════════════════════════════════════════════════
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-
-static DCS_ID_SEQ: AtomicU64 = AtomicU64::new(0);
-
-fn dcs_next_id() -> u64 {
-    let ns = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0);
-    ns.wrapping_add(DCS_ID_SEQ.fetch_add(1, Ordering::Relaxed))
-}
 
 /// Oracle1-proven performance constants.
 pub const SPECIALIST_RATIO: f64 = 5.88;
@@ -82,7 +71,6 @@ impl std::fmt::Display for Domain {
 
 #[derive(Debug, Clone)]
 struct DcsTile {
-    id: u64,
     content: String,
     domain: Domain,
     complexity: f64,
@@ -90,7 +78,11 @@ struct DcsTile {
 
 impl DcsTile {
     fn new(content: impl Into<String>, domain: Domain, complexity: f64) -> Self {
-        Self { id: dcs_next_id(), content: content.into(), domain, complexity: complexity.clamp(0.0, 1.0) }
+        Self {
+            content: content.into(),
+            domain,
+            complexity: complexity.clamp(0.0, 1.0),
+        }
     }
 }
 
@@ -103,12 +95,20 @@ struct DcsAgent {
 
 impl DcsAgent {
     fn new(name: impl Into<String>, specialty: Domain, trust_score: f64) -> Self {
-        Self { name: name.into(), specialty, trust_score: trust_score.clamp(0.0, 1.0) }
+        Self {
+            name: name.into(),
+            specialty,
+            trust_score: trust_score.clamp(0.0, 1.0),
+        }
     }
 
     /// 5.88× advantage on own domain; baseline trust_score elsewhere.
     fn performance_on(&self, domain: &Domain) -> f64 {
-        if &self.specialty == domain { SPECIALIST_RATIO * self.trust_score } else { self.trust_score }
+        if &self.specialty == domain {
+            SPECIALIST_RATIO * self.trust_score
+        } else {
+            self.trust_score
+        }
     }
 }
 
@@ -121,7 +121,11 @@ struct DcsSolution {
 
 impl DcsSolution {
     fn compute(tile: &DcsTile, agent: &DcsAgent) -> Self {
-        Self { agent_name: agent.name.clone(), score: agent.performance_on(&tile.domain), verified: false }
+        Self {
+            agent_name: agent.name.clone(),
+            score: agent.performance_on(&tile.domain),
+            verified: false,
+        }
     }
 }
 
@@ -134,7 +138,13 @@ struct DcsAssignment {
 /// Seven DCS phases plus terminal states.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Phase {
-    Divide, Assign, Compute, Verify, Synthesize, Validate, Integrate,
+    Divide,
+    Assign,
+    Compute,
+    Verify,
+    Synthesize,
+    Validate,
+    Integrate,
     Complete,
     Failed(String),
 }
@@ -148,15 +158,15 @@ impl Phase {
 impl std::fmt::Display for Phase {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Phase::Divide     => write!(f, "DIVIDE"),
-            Phase::Assign     => write!(f, "ASSIGN"),
-            Phase::Compute    => write!(f, "COMPUTE"),
-            Phase::Verify     => write!(f, "VERIFY"),
+            Phase::Divide => write!(f, "DIVIDE"),
+            Phase::Assign => write!(f, "ASSIGN"),
+            Phase::Compute => write!(f, "COMPUTE"),
+            Phase::Verify => write!(f, "VERIFY"),
             Phase::Synthesize => write!(f, "SYNTHESIZE"),
-            Phase::Validate   => write!(f, "VALIDATE"),
-            Phase::Integrate  => write!(f, "INTEGRATE"),
-            Phase::Complete   => write!(f, "COMPLETE"),
-            Phase::Failed(e)  => write!(f, "FAILED({e})"),
+            Phase::Validate => write!(f, "VALIDATE"),
+            Phase::Integrate => write!(f, "INTEGRATE"),
+            Phase::Complete => write!(f, "COMPLETE"),
+            Phase::Failed(e) => write!(f, "FAILED({e})"),
         }
     }
 }
@@ -200,110 +210,178 @@ struct DcsEngine {
 
 impl Default for DcsEngine {
     fn default() -> Self {
-        Self { verification_threshold: 0.5, validation_threshold: 1.0, min_sub_tasks: 1 }
+        Self {
+            verification_threshold: 0.5,
+            validation_threshold: 1.0,
+            min_sub_tasks: 1,
+        }
     }
 }
 
 impl DcsEngine {
-    fn new() -> Self { Self::default() }
+    fn new() -> Self {
+        Self::default()
+    }
 
     fn with_thresholds(verification: f64, validation: f64) -> Self {
-        Self { verification_threshold: verification, validation_threshold: validation, ..Self::default() }
+        Self {
+            verification_threshold: verification,
+            validation_threshold: validation,
+            ..Self::default()
+        }
     }
 
     fn divide(&self, mut s: DcsState) -> DcsState {
-        if s.phase != Phase::Divide { return s; }
+        if s.phase != Phase::Divide {
+            return s;
+        }
         let n = ((s.problem.complexity * 4.0).ceil() as usize).max(self.min_sub_tasks);
         let sub_c = s.problem.complexity / n as f64;
         s.sub_tasks = (0..n)
             .map(|i| DcsTile {
-                id: dcs_next_id(),
                 content: format!("{} [part {}/{}]", s.problem.content, i + 1, n),
                 domain: s.problem.domain.clone(),
                 complexity: sub_c,
             })
             .collect();
-        s.cycle_log.push(format!("DIVIDE: '{}' → {} sub-tasks", s.problem.content, n));
+        s.cycle_log
+            .push(format!("DIVIDE: '{}' → {} sub-tasks", s.problem.content, n));
         s.phase = Phase::Assign;
         s
     }
 
     fn assign(&self, mut s: DcsState) -> DcsState {
-        if s.phase != Phase::Assign { return s; }
+        if s.phase != Phase::Assign {
+            return s;
+        }
         if s.agents.is_empty() {
             s.phase = Phase::Failed("No agents in pool".into());
             s.cycle_log.push("ASSIGN: failed — empty agent pool".into());
             return s;
         }
-        let assignments: Vec<DcsAssignment> = s.sub_tasks.iter().map(|tile| {
-            let best = s.agents.iter()
-                .max_by(|a, b| a.performance_on(&tile.domain)
-                    .partial_cmp(&b.performance_on(&tile.domain))
-                    .unwrap_or(std::cmp::Ordering::Equal))
-                .expect("agents non-empty");
-            DcsAssignment { tile: tile.clone(), agent: best.clone() }
-        }).collect();
-        s.cycle_log.push(format!("ASSIGN: {} assignments made", assignments.len()));
+        let assignments: Vec<DcsAssignment> = s
+            .sub_tasks
+            .iter()
+            .map(|tile| {
+                let best = s
+                    .agents
+                    .iter()
+                    .max_by(|a, b| {
+                        a.performance_on(&tile.domain)
+                            .partial_cmp(&b.performance_on(&tile.domain))
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                    .expect("agents non-empty");
+                DcsAssignment {
+                    tile: tile.clone(),
+                    agent: best.clone(),
+                }
+            })
+            .collect();
+        s.cycle_log
+            .push(format!("ASSIGN: {} assignments made", assignments.len()));
         s.assignments = assignments;
         s.phase = Phase::Compute;
         s
     }
 
     fn compute(&self, mut s: DcsState) -> DcsState {
-        if s.phase != Phase::Compute { return s; }
-        s.solutions = s.assignments.iter().map(|a| DcsSolution::compute(&a.tile, &a.agent)).collect();
-        s.cycle_log.push(format!("COMPUTE: {} solutions produced", s.solutions.len()));
+        if s.phase != Phase::Compute {
+            return s;
+        }
+        s.solutions = s
+            .assignments
+            .iter()
+            .map(|a| DcsSolution::compute(&a.tile, &a.agent))
+            .collect();
+        s.cycle_log
+            .push(format!("COMPUTE: {} solutions produced", s.solutions.len()));
         s.phase = Phase::Verify;
         s
     }
 
     fn verify(&self, mut s: DcsState) -> DcsState {
-        if s.phase != Phase::Verify { return s; }
+        if s.phase != Phase::Verify {
+            return s;
+        }
         let thresh = self.verification_threshold;
         let before = s.solutions.len();
-        let verified: Vec<DcsSolution> = s.solutions.drain(..)
-            .map(|mut sol| { sol.verified = sol.score >= thresh; sol })
+        let verified: Vec<DcsSolution> = s
+            .solutions
+            .drain(..)
+            .map(|mut sol| {
+                sol.verified = sol.score >= thresh;
+                sol
+            })
             .filter(|sol| sol.verified)
             .collect();
         if verified.is_empty() {
-            s.phase = Phase::Failed(format!("All {before} solutions failed (threshold={thresh:.4})"));
+            s.phase = Phase::Failed(format!(
+                "All {before} solutions failed (threshold={thresh:.4})"
+            ));
             s.cycle_log.push("VERIFY: all solutions rejected".into());
             return s;
         }
-        s.cycle_log.push(format!("VERIFY: {}/{} passed (threshold={:.4})", verified.len(), before, thresh));
+        s.cycle_log.push(format!(
+            "VERIFY: {}/{} passed (threshold={:.4})",
+            verified.len(),
+            before,
+            thresh
+        ));
         s.verified_solutions = verified;
         s.phase = Phase::Synthesize;
         s
     }
 
     fn synthesize(&self, mut s: DcsState) -> DcsState {
-        if s.phase != Phase::Synthesize { return s; }
+        if s.phase != Phase::Synthesize {
+            return s;
+        }
         let n = s.verified_solutions.len() as f64;
-        let avg = s.verified_solutions.iter().map(|sol| sol.score).sum::<f64>() / n;
+        let avg = s
+            .verified_solutions
+            .iter()
+            .map(|sol| sol.score)
+            .sum::<f64>()
+            / n;
         s.validation_score = avg * SYNTHESIS_BONUS;
-        s.cycle_log.push(format!("SYNTHESIZE: {} merged, fleet_score={:.6}", n as usize, s.validation_score));
+        s.cycle_log.push(format!(
+            "SYNTHESIZE: {} merged, fleet_score={:.6}",
+            n as usize, s.validation_score
+        ));
         s.phase = Phase::Validate;
         s
     }
 
     fn validate(&self, mut s: DcsState) -> DcsState {
-        if s.phase != Phase::Validate { return s; }
+        if s.phase != Phase::Validate {
+            return s;
+        }
         if s.validation_score < self.validation_threshold {
             s.phase = Phase::Failed(format!(
-                "Fleet score {:.6} < threshold {:.6}", s.validation_score, self.validation_threshold
+                "Fleet score {:.6} < threshold {:.6}",
+                s.validation_score, self.validation_threshold
             ));
             s.cycle_log.push("VALIDATE: failed".into());
             return s;
         }
-        s.cycle_log.push(format!("VALIDATE: {:.6} ≥ {:.4}", s.validation_score, self.validation_threshold));
+        s.cycle_log.push(format!(
+            "VALIDATE: {:.6} ≥ {:.4}",
+            s.validation_score, self.validation_threshold
+        ));
         s.phase = Phase::Integrate;
         s
     }
 
     fn integrate(&self, mut s: DcsState) -> DcsState {
-        if s.phase != Phase::Integrate { return s; }
+        if s.phase != Phase::Integrate {
+            return s;
+        }
         s.committed = true;
-        s.cycle_log.push(format!("INTEGRATE: committed (fleet_score={:.6})", s.validation_score));
+        s.cycle_log.push(format!(
+            "INTEGRATE: committed (fleet_score={:.6})",
+            s.validation_score
+        ));
         s.phase = Phase::Complete;
         s
     }
@@ -311,13 +389,13 @@ impl DcsEngine {
     fn run(&self, mut state: DcsState) -> DcsState {
         while !state.phase.is_terminal() {
             state = match &state.phase {
-                Phase::Divide     => self.divide(state),
-                Phase::Assign     => self.assign(state),
-                Phase::Compute    => self.compute(state),
-                Phase::Verify     => self.verify(state),
+                Phase::Divide => self.divide(state),
+                Phase::Assign => self.assign(state),
+                Phase::Compute => self.compute(state),
+                Phase::Verify => self.verify(state),
                 Phase::Synthesize => self.synthesize(state),
-                Phase::Validate   => self.validate(state),
-                Phase::Integrate  => self.integrate(state),
+                Phase::Validate => self.validate(state),
+                Phase::Integrate => self.integrate(state),
                 Phase::Complete | Phase::Failed(_) => break,
             };
         }
@@ -375,8 +453,8 @@ pub enum Tier {
 impl Tier {
     pub fn name(self) -> &'static str {
         match self {
-            Tier::Live       => "live",
-            Tier::Monitored  => "monitored",
+            Tier::Live => "live",
+            Tier::Monitored => "monitored",
             Tier::HumanGated => "human-gated",
         }
     }
@@ -393,7 +471,9 @@ pub struct DeployDecision {
 }
 
 impl DeployDecision {
-    pub fn is_auto(&self) -> bool { !self.requires_human }
+    pub fn is_auto(&self) -> bool {
+        !self.requires_human
+    }
 }
 
 struct DeployPolicy {
@@ -418,7 +498,11 @@ impl Default for DeployPolicy {
 
 impl DeployPolicy {
     fn new(live: f32, human: f32) -> Self {
-        Self { live_threshold: live, human_threshold: human, ..Self::default() }
+        Self {
+            live_threshold: live,
+            human_threshold: human,
+            ..Self::default()
+        }
     }
 
     fn classify(&self, confidence: f32, trust: f32, relevance: f32) -> DeployDecision {
@@ -426,37 +510,58 @@ impl DeployPolicy {
 
         if confidence < self.absolute_min_confidence {
             return DeployDecision {
-                tier: Tier::HumanGated, composite_score: composite,
-                reason: format!("confidence {confidence:.3} below floor {:.2}", self.absolute_min_confidence),
-                requires_human: true, rollout_pct: 0,
+                tier: Tier::HumanGated,
+                composite_score: composite,
+                reason: format!(
+                    "confidence {confidence:.3} below floor {:.2}",
+                    self.absolute_min_confidence
+                ),
+                requires_human: true,
+                rollout_pct: 0,
             };
         }
         if trust < self.absolute_min_trust {
             return DeployDecision {
-                tier: Tier::HumanGated, composite_score: composite,
-                reason: format!("trust {trust:.3} below floor {:.2}", self.absolute_min_trust),
-                requires_human: true, rollout_pct: 0,
+                tier: Tier::HumanGated,
+                composite_score: composite,
+                reason: format!(
+                    "trust {trust:.3} below floor {:.2}",
+                    self.absolute_min_trust
+                ),
+                requires_human: true,
+                rollout_pct: 0,
             };
         }
 
         if composite >= self.live_threshold {
             DeployDecision {
-                tier: Tier::Live, composite_score: composite,
+                tier: Tier::Live,
+                composite_score: composite,
                 reason: format!("composite {composite:.4} ≥ live {:.1}", self.live_threshold),
-                requires_human: false, rollout_pct: 100,
+                requires_human: false,
+                rollout_pct: 100,
             }
         } else if composite >= self.human_threshold {
             DeployDecision {
-                tier: Tier::Monitored, composite_score: composite,
-                reason: format!("composite {composite:.4} in monitored [{:.1}, {:.1})",
-                    self.human_threshold, self.live_threshold),
-                requires_human: false, rollout_pct: self.monitored_start_pct,
+                tier: Tier::Monitored,
+                composite_score: composite,
+                reason: format!(
+                    "composite {composite:.4} in monitored [{:.1}, {:.1})",
+                    self.human_threshold, self.live_threshold
+                ),
+                requires_human: false,
+                rollout_pct: self.monitored_start_pct,
             }
         } else {
             DeployDecision {
-                tier: Tier::HumanGated, composite_score: composite,
-                reason: format!("composite {composite:.4} < human {:.1}", self.human_threshold),
-                requires_human: true, rollout_pct: 0,
+                tier: Tier::HumanGated,
+                composite_score: composite,
+                reason: format!(
+                    "composite {composite:.4} < human {:.1}",
+                    self.human_threshold
+                ),
+                requires_human: true,
+                rollout_pct: 0,
             }
         }
     }
@@ -477,7 +582,11 @@ pub struct TileInput {
 
 impl TileInput {
     pub fn new(content: impl Into<String>, domain: Domain, complexity: f64) -> Self {
-        Self { content: content.into(), domain, complexity }
+        Self {
+            content: content.into(),
+            domain,
+            complexity,
+        }
     }
 }
 
@@ -492,7 +601,11 @@ pub struct AgentInput {
 
 impl AgentInput {
     pub fn new(name: impl Into<String>, specialty: Domain, trust_score: f64) -> Self {
-        Self { name: name.into(), specialty, trust_score }
+        Self {
+            name: name.into(),
+            specialty,
+            trust_score,
+        }
     }
 }
 
@@ -545,7 +658,9 @@ pub struct E2EResult {
 impl E2EResult {
     /// Fraction of tiles that reached the Live tier.
     pub fn live_ratio(&self) -> f64 {
-        if self.stats.total_tiles == 0 { return 0.0; }
+        if self.stats.total_tiles == 0 {
+            return 0.0;
+        }
         self.stats.tier_live as f64 / self.stats.total_tiles as f64
     }
 
@@ -553,7 +668,9 @@ impl E2EResult {
     pub fn specialist_confidence_ratio(&self) -> Option<f32> {
         let g = self.stats.generalist_avg_confidence;
         let s = self.stats.specialist_avg_confidence;
-        if g == 0.0 || s == 0.0 { return None; }
+        if g == 0.0 || s == 0.0 {
+            return None;
+        }
         Some(s / g)
     }
 }
@@ -571,14 +688,19 @@ pub struct E2EPipeline {
 }
 
 impl Default for E2EPipeline {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl E2EPipeline {
     /// Pipeline with default thresholds:
     /// DCS verify=0.5 | validate=1.0 · Belief live=0.8 | human=0.5
     pub fn new() -> Self {
-        Self { dcs: DcsEngine::new(), policy: DeployPolicy::default() }
+        Self {
+            dcs: DcsEngine::new(),
+            policy: DeployPolicy::default(),
+        }
     }
 
     /// Pipeline with custom thresholds (for boundary-condition tests).
@@ -608,7 +730,11 @@ impl E2EPipeline {
             .collect();
         let processing_time_ns = now_ns().saturating_sub(start);
         let stats = compute_stats(&tile_results, processing_time_ns);
-        E2EResult { problem_desc: problem_desc.into(), tile_results, stats }
+        E2EResult {
+            problem_desc: problem_desc.into(),
+            tile_results,
+            stats,
+        }
     }
 
     /// Run one DCS cycle for `tile` and convert to `TileResult`.
@@ -630,7 +756,9 @@ impl E2EPipeline {
                 .unwrap_or((0.5, false));
 
             let belief = self.score_to_belief(sol.score, agent_trust, is_specialist);
-            let decision = self.policy.classify(belief.confidence, belief.trust, belief.relevance);
+            let decision = self
+                .policy
+                .classify(belief.confidence, belief.trust, belief.relevance);
             TileResult {
                 tile_content: tile.content.clone(),
                 agent_name: sol.agent_name.clone(),
@@ -641,16 +769,28 @@ impl E2EPipeline {
             }
         } else {
             // DCS failed — minimum belief, mandatory human review.
-            let (agent_name, dcs_score, is_specialist) =
-                state.assignments.first()
-                    .map(|a| {
-                        let spec = a.agent.specialty == tile.domain;
-                        (a.agent.name.clone(), a.agent.performance_on(&tile.domain), spec)
-                    })
-                    .unwrap_or_default();
+            let (agent_name, dcs_score, is_specialist) = state
+                .assignments
+                .first()
+                .map(|a| {
+                    let spec = a.agent.specialty == tile.domain;
+                    (
+                        a.agent.name.clone(),
+                        a.agent.performance_on(&tile.domain),
+                        spec,
+                    )
+                })
+                .unwrap_or_default();
             let belief = BeliefScore::new(0.1, 0.1, 0.1);
             let decision = self.policy.classify(0.1, 0.1, 0.1);
-            TileResult { tile_content: tile.content.clone(), agent_name, is_specialist, dcs_score, belief, decision }
+            TileResult {
+                tile_content: tile.content.clone(),
+                agent_name,
+                is_specialist,
+                dcs_score,
+                belief,
+                decision,
+            }
         }
     }
 
@@ -666,43 +806,81 @@ impl E2EPipeline {
     /// ```
     ///
     /// With equal trust: specialist_confidence / generalist_confidence = 5.88 exactly.
-    pub(crate) fn score_to_belief(&self, dcs_score: f64, agent_trust: f64, is_specialist: bool) -> BeliefScore {
+    pub(crate) fn score_to_belief(
+        &self,
+        dcs_score: f64,
+        agent_trust: f64,
+        is_specialist: bool,
+    ) -> BeliefScore {
         let confidence = (dcs_score / SPECIALIST_RATIO).min(1.0) as f32;
-        let trust      = agent_trust as f32;
-        let relevance  = if is_specialist { 1.0_f32 } else { 0.5_f32 };
+        let trust = agent_trust as f32;
+        let relevance = if is_specialist { 1.0_f32 } else { 0.5_f32 };
         BeliefScore::new(confidence, trust, relevance)
     }
 }
 
 fn compute_stats(results: &[TileResult], processing_time_ns: u64) -> PipelineStats {
-    let total    = results.len();
+    let total = results.len();
     let verified = results.iter().filter(|r| r.dcs_score > 0.0).count();
-    let live     = results.iter().filter(|r| r.decision.tier == Tier::Live).count();
-    let monitored    = results.iter().filter(|r| r.decision.tier == Tier::Monitored).count();
-    let human_gated  = results.iter().filter(|r| r.decision.tier == Tier::HumanGated).count();
+    let live = results
+        .iter()
+        .filter(|r| r.decision.tier == Tier::Live)
+        .count();
+    let monitored = results
+        .iter()
+        .filter(|r| r.decision.tier == Tier::Monitored)
+        .count();
+    let human_gated = results
+        .iter()
+        .filter(|r| r.decision.tier == Tier::HumanGated)
+        .count();
 
-    let avg_composite = if total == 0 { 0.0 }
-        else { results.iter().map(|r| r.belief.composite()).sum::<f32>() / total as f32 };
+    let avg_composite = if total == 0 {
+        0.0
+    } else {
+        results.iter().map(|r| r.belief.composite()).sum::<f32>() / total as f32
+    };
 
     let avg_of = |v: Vec<f32>| -> f32 {
-        if v.is_empty() { 0.0 } else { v.iter().sum::<f32>() / v.len() as f32 }
+        if v.is_empty() {
+            0.0
+        } else {
+            v.iter().sum::<f32>() / v.len() as f32
+        }
     };
     let specialist_avg_confidence = avg_of(
-        results.iter().filter(|r| r.is_specialist).map(|r| r.belief.confidence).collect());
+        results
+            .iter()
+            .filter(|r| r.is_specialist)
+            .map(|r| r.belief.confidence)
+            .collect(),
+    );
     let generalist_avg_confidence = avg_of(
-        results.iter().filter(|r| !r.is_specialist).map(|r| r.belief.confidence).collect());
+        results
+            .iter()
+            .filter(|r| !r.is_specialist)
+            .map(|r| r.belief.confidence)
+            .collect(),
+    );
 
     PipelineStats {
-        total_tiles: total, verified_tiles: verified,
-        tier_live: live, tier_monitored: monitored, tier_human_gated: human_gated,
+        total_tiles: total,
+        verified_tiles: verified,
+        tier_live: live,
+        tier_monitored: monitored,
+        tier_human_gated: human_gated,
         avg_belief_composite: avg_composite,
-        specialist_avg_confidence, generalist_avg_confidence,
+        specialist_avg_confidence,
+        generalist_avg_confidence,
         processing_time_ns,
     }
 }
 
 fn now_ns() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos() as u64
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos() as u64
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -717,18 +895,18 @@ mod tests {
 
     fn four_specialists() -> Vec<AgentInput> {
         vec![
-            AgentInput::new("MathBot",  Domain::Math,     1.0),
-            AgentInput::new("LogicBot", Domain::Logic,    1.0),
-            AgentInput::new("CodeBot",  Domain::Code,     1.0),
-            AgentInput::new("LangBot",  Domain::Language, 1.0),
+            AgentInput::new("MathBot", Domain::Math, 1.0),
+            AgentInput::new("LogicBot", Domain::Logic, 1.0),
+            AgentInput::new("CodeBot", Domain::Code, 1.0),
+            AgentInput::new("LangBot", Domain::Language, 1.0),
         ]
     }
 
     fn four_matched_tiles() -> Vec<TileInput> {
         vec![
-            TileInput::new("integrate f(x) dx",  Domain::Math,     0.25),
-            TileInput::new("verify predicate P",  Domain::Logic,    0.25),
-            TileInput::new("parse JSON schema",   Domain::Code,     0.25),
+            TileInput::new("integrate f(x) dx", Domain::Math, 0.25),
+            TileInput::new("verify predicate P", Domain::Logic, 0.25),
+            TileInput::new("parse JSON schema", Domain::Code, 0.25),
             TileInput::new("translate paragraph", Domain::Language, 0.25),
         ]
     }
@@ -746,20 +924,30 @@ mod tests {
             four_specialists(),
         );
 
-        assert_eq!(result.stats.total_tiles,    4);
+        assert_eq!(result.stats.total_tiles, 4);
         assert_eq!(result.stats.verified_tiles, 4, "all tiles pass DCS verify");
-        assert_eq!(result.stats.tier_live,      4, "all 4 must be Live");
-        assert_eq!(result.stats.tier_monitored,    0);
-        assert_eq!(result.stats.tier_human_gated,  0);
+        assert_eq!(result.stats.tier_live, 4, "all 4 must be Live");
+        assert_eq!(result.stats.tier_monitored, 0);
+        assert_eq!(result.stats.tier_human_gated, 0);
 
         for tr in &result.tile_results {
-            assert!(tr.is_specialist, "tile '{}' should be specialist-assigned", tr.tile_content);
-            assert!((tr.dcs_score - SPECIALIST_RATIO).abs() < 1e-9,
-                "specialist dcs_score must be {SPECIALIST_RATIO}, got {}", tr.dcs_score);
+            assert!(
+                tr.is_specialist,
+                "tile '{}' should be specialist-assigned",
+                tr.tile_content
+            );
+            assert!(
+                (tr.dcs_score - SPECIALIST_RATIO).abs() < 1e-9,
+                "specialist dcs_score must be {SPECIALIST_RATIO}, got {}",
+                tr.dcs_score
+            );
             assert_eq!(tr.decision.tier, Tier::Live);
             assert!(tr.decision.is_auto(), "Live tiles must not require human");
-            assert!(tr.belief.composite() >= 0.8,
-                "specialist composite ≥ 0.8, got {:.4}", tr.belief.composite());
+            assert!(
+                tr.belief.composite() >= 0.8,
+                "specialist composite ≥ 0.8, got {:.4}",
+                tr.belief.composite()
+            );
         }
     }
 
@@ -776,36 +964,64 @@ mod tests {
     fn test_mixed_tiers() {
         let pipeline = E2EPipeline::new();
         let agents = vec![
-            AgentInput::new("MathBot",    Domain::Math,    1.0),
-            AgentInput::new("LogicBot",   Domain::Logic,   0.7),
-            AgentInput::new("CodeBot",    Domain::Code,    0.5),
+            AgentInput::new("MathBot", Domain::Math, 1.0),
+            AgentInput::new("LogicBot", Domain::Logic, 0.7),
+            AgentInput::new("CodeBot", Domain::Code, 0.5),
             AgentInput::new("Generalist", Domain::General, 1.0),
         ];
         let tiles = vec![
-            TileInput::new("solve integration", Domain::Math,     0.25),
-            TileInput::new("verify predicate",  Domain::Logic,    0.25),
-            TileInput::new("parse expression",  Domain::Code,     0.25),
-            TileInput::new("translate text",    Domain::Language, 0.25), // no Language specialist
+            TileInput::new("solve integration", Domain::Math, 0.25),
+            TileInput::new("verify predicate", Domain::Logic, 0.25),
+            TileInput::new("parse expression", Domain::Code, 0.25),
+            TileInput::new("translate text", Domain::Language, 0.25), // no Language specialist
         ];
 
         let result = pipeline.run("Mixed: quality gradient + unmatched domain", tiles, agents);
 
         assert_eq!(result.stats.total_tiles, 4);
 
-        let math = result.tile_results.iter().find(|r| r.tile_content.contains("integration")).unwrap();
+        let math = result
+            .tile_results
+            .iter()
+            .find(|r| r.tile_content.contains("integration"))
+            .unwrap();
         assert_eq!(math.decision.tier, Tier::Live, "Math(trust=1.0) → Live");
         assert!(math.is_specialist);
 
-        let logic = result.tile_results.iter().find(|r| r.tile_content.contains("predicate")).unwrap();
-        assert_eq!(logic.decision.tier, Tier::Monitored, "Logic(trust=0.7) → Monitored");
+        let logic = result
+            .tile_results
+            .iter()
+            .find(|r| r.tile_content.contains("predicate"))
+            .unwrap();
+        assert_eq!(
+            logic.decision.tier,
+            Tier::Monitored,
+            "Logic(trust=0.7) → Monitored"
+        );
         assert!(logic.is_specialist);
 
-        let code = result.tile_results.iter().find(|r| r.tile_content.contains("expression")).unwrap();
-        assert_eq!(code.decision.tier, Tier::Monitored, "Code(trust=0.5) → Monitored");
+        let code = result
+            .tile_results
+            .iter()
+            .find(|r| r.tile_content.contains("expression"))
+            .unwrap();
+        assert_eq!(
+            code.decision.tier,
+            Tier::Monitored,
+            "Code(trust=0.5) → Monitored"
+        );
         assert!(code.is_specialist);
 
-        let lang = result.tile_results.iter().find(|r| r.tile_content.contains("translate")).unwrap();
-        assert_eq!(lang.decision.tier, Tier::HumanGated, "Language (no specialist) → HumanGated");
+        let lang = result
+            .tile_results
+            .iter()
+            .find(|r| r.tile_content.contains("translate"))
+            .unwrap();
+        assert_eq!(
+            lang.decision.tier,
+            Tier::HumanGated,
+            "Language (no specialist) → HumanGated"
+        );
         assert!(!lang.is_specialist);
 
         assert!(result.stats.tier_live >= 1);
@@ -823,21 +1039,24 @@ mod tests {
     fn test_all_agents_fail_all_human_gated() {
         let pipeline = E2EPipeline::new(); // verify_threshold = 0.5
         let weak_agents = vec![
-            AgentInput::new("WeakMath",  Domain::Math,  0.05), // 5.88×0.05=0.294 < 0.5 ✗
+            AgentInput::new("WeakMath", Domain::Math, 0.05), // 5.88×0.05=0.294 < 0.5 ✗
             AgentInput::new("WeakLogic", Domain::Logic, 0.05), // 5.88×0.05=0.294 < 0.5 ✗
         ];
         let tiles = vec![
-            TileInput::new("prove theorem",     Domain::Math,  0.25),
+            TileInput::new("prove theorem", Domain::Math, 0.25),
             TileInput::new("check consistency", Domain::Logic, 0.25),
-            TileInput::new("refactor module",   Domain::Code,  0.25),
+            TileInput::new("refactor module", Domain::Code, 0.25),
         ];
 
         let result = pipeline.run("Failure: all below verify threshold", tiles, weak_agents);
 
-        assert_eq!(result.stats.total_tiles,      3);
-        assert_eq!(result.stats.tier_human_gated, 3, "all tiles must be HumanGated");
-        assert_eq!(result.stats.tier_live,        0);
-        assert_eq!(result.stats.tier_monitored,   0);
+        assert_eq!(result.stats.total_tiles, 3);
+        assert_eq!(
+            result.stats.tier_human_gated, 3,
+            "all tiles must be HumanGated"
+        );
+        assert_eq!(result.stats.tier_live, 0);
+        assert_eq!(result.stats.tier_monitored, 0);
 
         for tr in &result.tile_results {
             assert!(tr.decision.requires_human);
@@ -857,19 +1076,25 @@ mod tests {
     fn test_specialist_ratio_reflected_in_belief() {
         let pipeline = E2EPipeline::new();
         let agents = vec![
-            AgentInput::new("MathBot",      Domain::Math,    1.0),
+            AgentInput::new("MathBot", Domain::Math, 1.0),
             AgentInput::new("GeneralistBot", Domain::General, 1.0),
         ];
         let tiles = vec![
-            TileInput::new("specialist task",    Domain::Math,     0.25),
+            TileInput::new("specialist task", Domain::Math, 0.25),
             TileInput::new("no-specialist task", Domain::Language, 0.25),
         ];
 
         let result = pipeline.run("Ratio assertion", tiles, agents);
 
-        let spec = result.tile_results.iter().find(|r| r.is_specialist)
+        let spec = result
+            .tile_results
+            .iter()
+            .find(|r| r.is_specialist)
             .expect("must have a specialist tile");
-        let gen = result.tile_results.iter().find(|r| !r.is_specialist)
+        let gen = result
+            .tile_results
+            .iter()
+            .find(|r| !r.is_specialist)
             .expect("must have a non-specialist tile");
 
         let ratio = spec.belief.confidence / gen.belief.confidence;
@@ -878,8 +1103,16 @@ mod tests {
             "belief confidence ratio must be {SPECIALIST_RATIO}×, got {ratio:.4}×"
         );
 
-        assert_eq!(spec.decision.tier, Tier::Live,        "specialist (composite=1.0) → Live");
-        assert_eq!(gen.decision.tier,  Tier::HumanGated,  "generalist (composite≈0.44) → HumanGated");
+        assert_eq!(
+            spec.decision.tier,
+            Tier::Live,
+            "specialist (composite=1.0) → Live"
+        );
+        assert_eq!(
+            gen.decision.tier,
+            Tier::HumanGated,
+            "generalist (composite≈0.44) → HumanGated"
+        );
     }
 
     #[test]
@@ -888,15 +1121,17 @@ mod tests {
         let result = pipeline.run(
             "accessor test",
             vec![
-                TileInput::new("math task",     Domain::Math,     0.25),
+                TileInput::new("math task", Domain::Math, 0.25),
                 TileInput::new("language task", Domain::Language, 0.25),
             ],
             vec![
-                AgentInput::new("MathBot", Domain::Math,    1.0),
-                AgentInput::new("GenBot",  Domain::General, 1.0),
+                AgentInput::new("MathBot", Domain::Math, 1.0),
+                AgentInput::new("GenBot", Domain::General, 1.0),
             ],
         );
-        let ratio = result.specialist_confidence_ratio().expect("both cohorts present");
+        let ratio = result
+            .specialist_confidence_ratio()
+            .expect("both cohorts present");
         assert!(
             (ratio - SPECIALIST_RATIO as f32).abs() < 0.05,
             "accessor should return ≈{SPECIALIST_RATIO}, got {ratio}"
@@ -912,8 +1147,8 @@ mod tests {
         let pipeline = E2EPipeline::new();
         let b = pipeline.score_to_belief(SPECIALIST_RATIO, 1.0, true);
         assert!((b.confidence - 1.0).abs() < 1e-6);
-        assert!((b.trust      - 1.0).abs() < 1e-6);
-        assert!((b.relevance  - 1.0).abs() < 1e-6);
+        assert!((b.trust - 1.0).abs() < 1e-6);
+        assert!((b.relevance - 1.0).abs() < 1e-6);
     }
 
     #[test]
@@ -921,16 +1156,21 @@ mod tests {
         let pipeline = E2EPipeline::new();
         let b = pipeline.score_to_belief(1.0, 1.0, false);
         let expected = (1.0_f64 / SPECIALIST_RATIO) as f32;
-        assert!((b.confidence - expected).abs() < 1e-5,
-            "generalist confidence = 1/SPECIALIST_RATIO = {expected:.5}, got {}", b.confidence);
+        assert!(
+            (b.confidence - expected).abs() < 1e-5,
+            "generalist confidence = 1/SPECIALIST_RATIO = {expected:.5}, got {}",
+            b.confidence
+        );
         assert!((b.relevance - 0.5).abs() < 1e-6);
     }
 
     #[test]
     fn test_belief_composite_geometric_mean() {
         assert!((BeliefScore::new(1.0, 1.0, 1.0).composite() - 1.0).abs() < 1e-6);
-        assert!((BeliefScore::new(0.0, 1.0, 1.0).composite() - 0.0).abs() < 1e-6,
-            "zero in one dimension collapses composite");
+        assert!(
+            (BeliefScore::new(0.0, 1.0, 1.0).composite() - 0.0).abs() < 1e-6,
+            "zero in one dimension collapses composite"
+        );
         assert!((BeliefScore::new(0.5, 0.5, 0.5).composite() - 0.5).abs() < 1e-5);
     }
 
@@ -1045,14 +1285,15 @@ mod tests {
         assert!(result.committed, "DCS must commit");
         assert!(
             (result.validation_score - DCS_FLEET_RATIO).abs() < 1e-9,
-            "fleet score must be {DCS_FLEET_RATIO}, got {}", result.validation_score
+            "fleet score must be {DCS_FLEET_RATIO}, got {}",
+            result.validation_score
         );
     }
 
     #[test]
     fn test_dcs_specialist_ratio_5_88x() {
-        let spec = DcsAgent::new("MathBot",    Domain::Math,    1.0);
-        let gen  = DcsAgent::new("AllRounder", Domain::General, 1.0);
+        let spec = DcsAgent::new("MathBot", Domain::Math, 1.0);
+        let gen = DcsAgent::new("AllRounder", Domain::General, 1.0);
         let ratio = spec.performance_on(&Domain::Math) / gen.performance_on(&Domain::Math);
         assert!(
             (ratio - SPECIALIST_RATIO).abs() < 1e-12,
